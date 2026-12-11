@@ -1,15 +1,17 @@
 // src/ui/PersonDetail.tsx — 1 人のページ（ノート / 記録 / プロフィール / つながり）
 
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { age, ageAtDeath, daysToBirthday, formatDate, formatMonthDay, sinceLabel, today } from "../dates";
 import {
-  CATEGORY_LABEL, type CheckItem, type Favor, GENDER_LABEL, LOG_KIND_LABEL, type Person, RELATION_CHOICES, type RelType,
-  newId, type Relation, relationLabelFrom, selfLabel,
+  CATEGORY_LABEL, type CheckItem, type Favor, GENDER_LABEL, KIN_RELS, type KinCard, LOG_KIND_LABEL, MAX_IMPORTANT, type Person,
+  RELATION_CHOICES, type RelType, newId, type Relation, relationLabelFrom, selfLabel,
 } from "../model";
+import { importantCount, kinAgeLabel, kinGenderLabel, kinTitle, setImportant, sortKin } from "../kin";
+import { showToast } from "./Toast";
 import { navigate } from "../router";
-import { alive, deleteRelation, lastMetMap, saveRelation, savePerson, useData } from "../store";
+import { alive, deleteRelation, getData, lastMetMap, saveRelation, savePerson, useData } from "../store";
 import { Avatar, Field, Icon, PersonPicker, TopBar } from "./common";
-import { QuickLog } from "./QuickLog";
+import { QuickLog, pendingKin } from "./QuickLog";
 import { GraphView } from "./GraphView";
 import { buildCombined } from "../graph";
 import {
@@ -42,12 +44,19 @@ export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: stri
   const data = useData();
   const person = data.persons.find((p) => p.id === id && !p.deleted);
   const [tab, setTabState] = useState<Tab>(tabFrom(initialTab) ?? lastTab.get(id) ?? "note");
+  // 一言記録の「＋ 家族」から来たら、ノートのタブに切り替える（家族カードはノートにある）
+  useEffect(() => {
+    const toNote = (): void => { if (pendingKin.personId === id) setTabState("note"); };
+    window.addEventListener("pending-kin", toNote);
+    return () => window.removeEventListener("pending-kin", toNote);
+  }, [id]);
   const setTab = (t: Tab): void => {
     lastTab.set(id, t);
     setTabState(t);
   };
 
   const lastMet = useMemo(() => lastMetMap(data).get(id), [data, id]);
+  const [reasonOpen, setReasonOpen] = useState(false);
   if (!person) {
     return (
       <>
@@ -65,9 +74,27 @@ export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: stri
         title={person.name}
         back="/people"
         right={
-          <button type="button" className="icon-btn" aria-label="編集" onClick={() => navigate(`/p/${id}/edit`)}>
-            <Icon name="edit" />
-          </button>
+          <>
+            {!person.isSelf && (
+              <button type="button" className={`icon-btn star-btn ${person.pinned ? "on" : ""}`}
+                aria-label={person.pinned ? "大事な人から外す" : "大事な人にする"}
+                onClick={() => {
+                  if (person.pinned) {
+                    void setImportant(data, person, false).then(() =>
+                      showToast("大事な人から外した", { label: "戻す", run: () => void setImportant(getData(), person, true) }));
+                  } else if (importantCount(data) >= MAX_IMPORTANT) {
+                    showToast(`大事な人は${MAX_IMPORTANT}人まで。だれかの星を外してからにしてね`);
+                  } else {
+                    setReasonOpen(true);
+                  }
+                }}>
+                <Icon name="star" fill={!!person.pinned} />
+              </button>
+            )}
+            <button type="button" className="icon-btn" aria-label="編集" onClick={() => navigate(`/p/${id}/edit`)}>
+              <Icon name="edit" />
+            </button>
+          </>
         }
       />
       <main className="main">
@@ -93,9 +120,16 @@ export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: stri
                 <span className="badge" key={t}>#{t}</span>
               ))}
             </div>
+            {person.pinned && (
+              <button type="button" className="phero-star" onClick={() => setReasonOpen(true)}>
+                <Icon name="star" size={13} fill />
+                <span>大事な人{person.pinReason ? ` ・ ${person.pinReason}` : " ・ 理由を一言"}</span>
+              </button>
+            )}
             <div className="phero-last">{lastMet ? `最後の記録 ${sinceLabel(lastMet)}` : "まだ記録なし"}</div>
           </div>
         </div>
+        {reasonOpen && <ReasonSheet person={person} onClose={() => setReasonOpen(false)} />}
 
         {!person.isSelf && (
           <section className="card today-compose phero-compose">
@@ -276,14 +310,187 @@ const FamilySection = ({ person: p }: { person: Person }) => {
   );
 };
 
+// ------------------------------------------------------------ 大事な人の理由
+
+const ReasonSheet = ({ person: p, onClose }: { person: Person; onClose: () => void }) => {
+  const data = useData();
+  const [reason, setReason] = useState(p.pinReason ?? "");
+  const count = importantCount(data);
+  const save = async (): Promise<void> => {
+    const ok = await setImportant(data, p, true, reason.trim() || undefined);
+    if (!ok) showToast(`大事な人は${MAX_IMPORTANT}人まで。だれかの星を外してからにしてね`);
+    else if (!p.pinned) showToast(`${p.name}を大事な人にした（${count + 1}/${MAX_IMPORTANT}人）`);
+    onClose();
+  };
+  return (
+    <div className="sheet-back" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <h2>{p.pinned ? "大事にしたい理由" : "大事な人にする"}</h2>
+          <button type="button" className="text-btn" onClick={() => void save()}>{p.pinned ? "保存" : "星をつける"}</button>
+        </div>
+        <div className="sheet-body">
+          <div className="form">
+            <Field label="どうして大事にしたい？（一言・空でもいい）" hint={`いま ${count}/${MAX_IMPORTANT} 人。しばらく記録がないと今日の画面で知らせるよ`}>
+              <input className="input" autoFocus value={reason} placeholder="例: 入社からずっと面倒を見てくれた"
+                onChange={(e) => setReason(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void save(); }} />
+            </Field>
+            <button type="button" className="btn primary" onClick={() => void save()}>{p.pinned ? "保存" : "星をつける"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------ 家族カード
+
+const KinSection = ({ person: p }: { person: Person }) => {
+  const [editing, setEditing] = useState<KinCard | "new" | null>(null);
+  const [draftNote, setDraftNote] = useState<string | undefined>();
+  // 一言記録の「＋ 家族」から来たら、そのまま追加画面を開く
+  useEffect(() => {
+    const take = (): void => {
+      if (pendingKin.personId !== p.id) return;
+      setDraftNote(pendingKin.note);
+      setEditing("new");
+      pendingKin.personId = undefined;
+      pendingKin.note = undefined;
+    };
+    take();
+    window.addEventListener("pending-kin", take);
+    return () => window.removeEventListener("pending-kin", take);
+  }, [p.id]);
+  const list = sortKin(p.kin);
+  return (
+    <div className="section">
+      <div className="section-title">家族</div>
+      {list.length > 0 ? (
+        <div className="card">
+          {list.map((k) => {
+            const sub = [kinAgeLabel(k), kinGenderLabel(k)].filter(Boolean).join("・");
+            return (
+              <button type="button" key={k.id} className="kin-row" onClick={() => { setDraftNote(undefined); setEditing(k); }}>
+                <span className="kin-head">
+                  <span className="kin-title">{kinTitle(k)}</span>
+                  {sub && <span className="kin-sub">{sub}</span>}
+                </span>
+                {k.note && <span className="kin-note">{k.note}</span>}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="small muted memo-empty">奥さんや子どものこと。名前と生まれた年だけでも、年齢と学年は毎年かってに進むよ。</div>
+      )}
+      <div className="chips memo-add">
+        <button type="button" className="chip ghost" onClick={() => { setDraftNote(undefined); setEditing("new"); }}>＋ 家族</button>
+      </div>
+      {editing && (
+        <KinSheet person={p} card={editing === "new" ? undefined : editing} note={draftNote} onClose={() => setEditing(null)} />
+      )}
+    </div>
+  );
+};
+
+const KinSheet = ({ person: p, card, note, onClose }: { person: Person; card?: KinCard; note?: string; onClose: () => void }) => {
+  const [rel, setRel] = useState(card?.rel ?? "");
+  const [name, setName] = useState(card?.name ?? "");
+  const [birthDate, setBirthDate] = useState(card?.birthDate ?? "");
+  const [birthYear, setBirthYear] = useState(card?.birthYear ? String(card.birthYear) : "");
+  const [gender, setGender] = useState<KinCard["gender"]>(card?.gender);
+  const [memo, setMemo] = useState(card?.note ?? note ?? "");
+  const thisYear = new Date().getFullYear();
+
+  const save = async (): Promise<void> => {
+    const y = Number(birthYear);
+    const item: KinCard = {
+      id: card?.id ?? newId(),
+      rel: rel.trim() || "家族",
+      name: name.trim() || undefined,
+      birthDate: birthDate || undefined,
+      birthYear: birthDate ? undefined : y >= 1900 && y <= thisYear ? y : undefined,
+      gender,
+      note: memo.trim() || undefined,
+      updatedAt: Date.now(),
+    };
+    const cur = getData().persons.find((x) => x.id === p.id) ?? p;
+    const kin = card ? cur.kin.map((k) => (k.id === card.id ? item : k)) : [...cur.kin, item];
+    await savePerson({ ...cur, kin });
+    onClose();
+  };
+  const remove = async (): Promise<void> => {
+    if (!card || !window.confirm(`${kinTitle(card)} を消しますか？`)) return;
+    const cur = getData().persons.find((x) => x.id === p.id) ?? p;
+    await savePerson({ ...cur, kin: cur.kin.filter((k) => k.id !== card.id) });
+    onClose();
+  };
+
+  return (
+    <div className="sheet-back" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <h2>{p.nickname || p.name}の家族</h2>
+          <button type="button" className="text-btn" onClick={() => void save()}>保存</button>
+        </div>
+        <div className="sheet-body">
+          <div className="form">
+            <Field label="続柄">
+              <div className="chips" style={{ paddingTop: 0, flexWrap: "wrap" }}>
+                {KIN_RELS.map((r) => (
+                  <button type="button" key={r} className={`chip ${rel === r ? "on" : ""}`} onClick={() => setRel(r)}>{r}</button>
+                ))}
+              </div>
+              <input className="input" style={{ marginTop: 6 }} value={rel} placeholder="ほか（孫・犬 など）" onChange={(e) => setRel(e.target.value)} />
+            </Field>
+            <Field label="名前（わかれば）">
+              <input className="input" value={name} placeholder="例: ことちゃん" onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="生年月日" hint="わかれば。誕生日が今日の画面に出て、学年も出る">
+              <input className="input" type="date" value={birthDate} max={`${thisYear}-12-31`} onChange={(e) => setBirthDate(e.target.value)} />
+            </Field>
+            {!birthDate && (
+              <Field label="生まれた年だけ" hint="「〜歳ごろ」で出る">
+                <input className="input" inputMode="numeric" value={birthYear} placeholder={`例: ${thisYear - 8}`}
+                  onChange={(e) => setBirthYear(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))} />
+              </Field>
+            )}
+            <Field label="性別">
+              <div className="chips" style={{ paddingTop: 0 }}>
+                {(["male", "female"] as const).map((g) => (
+                  <button type="button" key={g} className={`chip ${gender === g ? "on" : ""}`} onClick={() => setGender(gender === g ? undefined : g)}>
+                    {["妻", "夫", "父", "母"].includes(rel) ? (g === "male" ? "男性" : "女性") : g === "male" ? "男の子" : "女の子"}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label="最近していること">
+              <textarea className="textarea" rows={3} value={memo} placeholder="例: ピアノを習ってる。来年中学受験" onChange={(e) => setMemo(e.target.value)} />
+            </Field>
+            <button type="button" className="btn primary" onClick={() => void save()}>保存</button>
+            {card && (
+              <button type="button" className="btn danger" onClick={() => void remove()}>
+                <Icon name="trash" size={16} /> この家族を消す
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ---------------------------------------------------------------------- 覚え書き
 
-type MemoKey = "likes" | "dislikes" | "familyNote" | "recent" | "gifts" | "metHow" | "note";
+type MemoKey = "personality" | "cares" | "likes" | "dislikes" | "familyNote" | "recent" | "gifts" | "metHow" | "note";
 const MEMO_FIELDS: Array<{ key: MemoKey; label: string; hint: string; warn?: boolean }> = [
+  { key: "personality", label: "人柄", hint: "例: 几帳面。冗談好き。朝が弱い" },
+  { key: "cares", label: "大事にしていること", hint: "例: 資格の勉強中。親の介護。マラソンに出たい" },
   { key: "recent", label: "近況", hint: "例: 春に異動。子どもが小学生に" },
   { key: "likes", label: "好きなもの", hint: "例: コーヒーは深煎り、サウナ、阪神" },
   { key: "dislikes", label: "苦手・NG", hint: "例: 辛いものはだめ。朝の電話は避ける", warn: true },
-  { key: "familyNote", label: "家族のこと", hint: "例: 奥さんと娘 2 人" },
+  { key: "familyNote", label: "家族のメモ", hint: "例: 奥さんと娘 2 人（くわしくは下の家族カードへ）" },
   { key: "gifts", label: "贈り物", hint: "あげた・もらったもの" },
   { key: "metHow", label: "出会い", hint: "例: 2019 年の新ライン立ち上げで" },
   { key: "note", label: "メモ", hint: "そのほか覚えておきたいこと" },
@@ -382,6 +589,24 @@ const NoteTab = ({ person: p, onAllLogs }: { person: Person; onAllLogs: () => vo
         )}
       </div>
 
+      {logs.length > 0 && (
+        <div className="section">
+          <div className="section-title">最近の記録</div>
+          <div className="card">
+            {logs.slice(0, 3).map((l) => (
+              <button type="button" key={l.id} className="log" onClick={() => navigate(`/log/${l.id}`)}>
+                <div className="log-head">
+                  <span>{formatDate(l.date)}</span>
+                  <span className="log-kind">{LOG_KIND_LABEL[l.kind]}</span>
+                </div>
+                {l.text && <div className="log-text">{l.text}</div>}
+              </button>
+            ))}
+          </div>
+          {logs.length > 3 && <button type="button" className="text-btn small" onClick={onAllLogs}>記録をすべて見る（{logs.length}件）</button>}
+        </div>
+      )}
+
       <div className="section">
         <div className="section-title">覚え書き</div>
         {(filled.length > 0 || adding) && (
@@ -404,6 +629,8 @@ const NoteTab = ({ person: p, onAllLogs }: { person: Person; onAllLogs: () => vo
           )}
         </div>
       </div>
+
+      <KinSection person={p} />
 
       {showFavors && (
         <div className="section">
@@ -436,23 +663,6 @@ const NoteTab = ({ person: p, onAllLogs }: { person: Person; onAllLogs: () => vo
         </div>
       )}
 
-      {logs.length > 0 && (
-        <div className="section">
-          <div className="section-title">最近の記録</div>
-          <div className="card">
-            {logs.slice(0, 3).map((l) => (
-              <button type="button" key={l.id} className="log" onClick={() => navigate(`/log/${l.id}`)}>
-                <div className="log-head">
-                  <span>{formatDate(l.date)}</span>
-                  <span className="log-kind">{LOG_KIND_LABEL[l.kind]}</span>
-                </div>
-                {l.text && <div className="log-text">{l.text}</div>}
-              </button>
-            ))}
-          </div>
-          {logs.length > 3 && <button type="button" className="text-btn small" onClick={onAllLogs}>記録をすべて見る（{logs.length}件）</button>}
-        </div>
-      )}
     </>
   );
 };

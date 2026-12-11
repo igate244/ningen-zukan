@@ -2,6 +2,7 @@
 
 import { age, daysToBirthday, kaikiLabel, parseDate, today } from "./dates";
 import type { AppData, LogEntry, Person } from "./model";
+import { kinFullName } from "./kin";
 import { alive, lastMetMap } from "./store";
 
 const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
@@ -12,7 +13,7 @@ export interface Upcoming {
   key: string;
   /** 何日後か（0 = 今日） */
   d: number;
-  kind: "birthday" | "death" | "event";
+  kind: "birthday" | "death" | "event" | "kin";
   text: string;
   to: string;
   personIds: string[];
@@ -45,6 +46,17 @@ export const upcomingOf = (data: AppData, days = 7): Upcoming[] => {
         const a = age(p.birthDate, p.birthYearUnknown);
         const turn = a === null ? "" : `（${d === 0 ? a : a + 1}歳）`;
         out.push({ key: `b-${p.id}`, d, kind: "birthday", text: `${p.name}の誕生日${turn}`, to: `/p/${p.id}`, personIds: [p.id] });
+      }
+    }
+    // その人の家族（家族カード）の誕生日
+    if (!p.deathDate) {
+      for (const k of p.kin) {
+        if (!k.birthDate) continue;
+        const d = daysToBirthday(k.birthDate);
+        if (d === null || d > days) continue;
+        const a = age(k.birthDate);
+        const turn = a === null || a < 0 ? "" : `（${d === 0 ? a : a + 1}歳）`;
+        out.push({ key: `k-${p.id}-${k.id}`, d, kind: "kin", text: `${kinFullName(p, k)}の誕生日${turn}`, to: `/p/${p.id}`, personIds: [p.id] });
       }
     }
     if (p.deathDate) {
@@ -114,12 +126,14 @@ export const quietPeople = (data: AppData, count = 3, staleDays = 30): Quiet[] =
   const last = lastMetMap(data);
   const t = today();
   const cut = parseDate(t)!.getTime() - staleDays * 86_400_000;
+  // 大事な人は少し早めに（3 週間）出す
+  const cutImportant = parseDate(t)!.getTime() - Math.min(staleDays, 21) * 86_400_000;
   const rnd = seeded(t);
   const pool = alive(data.persons)
     .filter((p) => !p.isSelf && !p.deathDate && (p.category === "work" || p.category === "friend" || p.pinned))
     .filter((p) => {
       const l = last.get(p.id);
-      return !l || parseDate(l)!.getTime() <= cut;
+      return !l || parseDate(l)!.getTime() <= (p.pinned ? cutImportant : cut);
     })
     .map((p) => ({ p, r: rnd() }));
   const rank = (x: { p: Person; r: number }): number => (x.p.pinned ? 0 : x.p.category === "work" ? 1 : 2) + x.r;

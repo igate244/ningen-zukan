@@ -10,12 +10,27 @@ import { type LogKind, type Person, emptyPerson, newId, splitName } from "../mod
 import { deleteLog, getData, savePerson, saveLog, useData } from "../store";
 import { leadingPerson, searchPeople, suggestedPeople } from "../today";
 import { Avatar, Icon } from "./common";
+import { navigate } from "../router";
 import { showToast } from "./Toast";
+
+/** 記録のあと、その人のページのどこに残すか */
+type FollowTarget = "topic" | "recent" | "cares" | "likes" | "kin";
+const FOLLOW_TARGETS: Array<[FollowTarget, string, string]> = [
+  ["topic", "次に聞くこと", "例: 試験の結果を聞く"],
+  ["recent", "近況", "例: 春に異動"],
+  ["cares", "大事にしていること", "例: 資格の勉強中"],
+  ["likes", "好きなもの", "例: 焼酎は黒"],
+  ["kin", "家族", ""],
+];
+
+/** 家族カードの追加画面に渡す下書き（人のページが開いたら受け取る） */
+export const pendingKin: { personId?: string; note?: string } = {};
 
 const QUICK_KINDS: Array<[LogKind, string]> = [
   ["talk", "話した"],
   ["meet", "会った"],
   ["meeting", "打ち合わせ"],
+  ["news", "良い知らせ"],
   ["helped", "助けてもらった"],
   ["helping", "助けた"],
 ];
@@ -51,6 +66,8 @@ export const QuickLog = ({ lockedPersonId, placeholder, autoFocus, onSaved }: {
   const [error, setError] = useState<string | null>(null);
   const [follow, setFollow] = useState<string | null>(null);
   const [topic, setTopic] = useState("");
+  const [target, setTarget] = useState<FollowTarget>("topic");
+  const [lastText, setLastText] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -135,16 +152,45 @@ export const QuickLog = ({ lockedPersonId, placeholder, autoFocus, onSaved }: {
     setPeople(lockedPersonId ? [lockedPersonId] : []);
     setFollow(ids.length === 1 ? ids[0] : null);
     setTopic("");
+    setTarget("topic");
+    setLastText(body);
     setDate(today());
     textRef.current?.blur();
     onSaved?.();
   };
 
+  const pickTarget = (t: FollowTarget): void => {
+    const p = follow ? getData().persons.find((x) => x.id === follow) : undefined;
+    if (t === "kin") {
+      if (!p) return;
+      pendingKin.personId = p.id;
+      pendingKin.note = lastText;
+      setFollow(null);
+      navigate(`/p/${p.id}?tab=note`);
+      // すでにその人のページを開いているときは、ページの側に知らせる
+      window.dispatchEvent(new Event("pending-kin"));
+      return;
+    }
+    setTarget(t);
+    // 次に聞くこと以外は、いま書いた一言をそのまま入れておく（直してから入れられる）
+    setTopic(t === "topic" ? "" : lastText);
+  };
+
   const addTopic = async (): Promise<void> => {
     const p = follow ? getData().persons.find((x) => x.id === follow) : undefined;
-    if (!p || !topic.trim()) return;
-    await savePerson({ ...p, nextTopics: [...p.nextTopics, { id: newId(), text: topic.trim(), done: false, createdAt: Date.now() }] });
-    showToast(`${nameOf(p)}の「次に話すこと」に入れた`);
+    const v = topic.trim();
+    if (!p || !v) return;
+    const label = FOLLOW_TARGETS.find((x) => x[0] === target)?.[1] ?? "";
+    if (target === "topic") {
+      await savePerson({ ...p, nextTopics: [...p.nextTopics, { id: newId(), text: v, done: false, createdAt: Date.now() }] });
+    } else if (target === "recent") {
+      const d = new Date();
+      const line = `${d.getMonth() + 1}/${d.getDate()} ${v}`;
+      await savePerson({ ...p, recent: [line, p.recent?.trim()].filter(Boolean).join("\n") });
+    } else if (target === "cares" || target === "likes") {
+      await savePerson({ ...p, [target]: [p[target]?.trim(), v].filter(Boolean).join("\n") });
+    }
+    showToast(`${nameOf(p)}の「${label}」に入れた`);
     setFollow(null);
     setTopic("");
   };
@@ -263,9 +309,17 @@ export const QuickLog = ({ lockedPersonId, placeholder, autoFocus, onSaved }: {
 
       {followPerson && (
         <form className="ql-follow" onSubmit={(e) => { e.preventDefault(); void addTopic(); }}>
-          <span className="ql-follow-label">次に{nameOf(followPerson)}と話したいこと・約束があれば</span>
+          <span className="ql-follow-label">{nameOf(followPerson)}のページにも残す？</span>
+          <div className="ql-follow-targets">
+            {FOLLOW_TARGETS.map(([k, label]) => (
+              <button type="button" key={k} className={`ql-kind ${target === k ? "on" : ""}`} onClick={() => pickTarget(k)}>
+                {k === "kin" ? "＋ 家族" : label}
+              </button>
+            ))}
+          </div>
           <div className="ql-follow-row">
-            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="例: 新ラインの結果を聞く" />
+            <input value={topic} onChange={(e) => setTopic(e.target.value)}
+              placeholder={FOLLOW_TARGETS.find((x) => x[0] === target)?.[2] ?? ""} />
             <button type="submit" className="text-btn" disabled={!topic.trim()}>入れる</button>
             <button type="button" className="icon-btn" aria-label="閉じる" onClick={() => setFollow(null)}><Icon name="close" size={16} /></button>
           </div>

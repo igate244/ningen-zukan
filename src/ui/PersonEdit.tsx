@@ -12,9 +12,11 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { shrinkImage } from "../image";
 import {
-  CATEGORIES, CATEGORY_LABEL, type CustomField, GENDERS, GENDER_LABEL, type Person,
+  CATEGORIES, CATEGORY_LABEL, type CustomField, GENDERS, GENDER_LABEL, MAX_IMPORTANT, type Person,
   emptyPerson, iconCharOf, joinName, newId, splitName,
 } from "../model";
+import { importantCount } from "../kin";
+import { showToast } from "./Toast";
 import { goBack, navigate } from "../router";
 import { addImage, alive, deleteGroup, deletePerson, deleteTag, getData, savePerson, useData } from "../store";
 import { Avatar, Icon, TopBar, personSub } from "./common";
@@ -108,14 +110,14 @@ const Group = ({ title, children, footer, action }: { title?: string; children: 
 type FieldKey =
   | "org" | "dept" | "birthDate" | "birthOrder" | "deathDate" | "metHow"
   | "phone" | "email" | "sns" | "address"
-  | "likes" | "dislikes" | "familyNote" | "recent" | "gifts"
+  | "personality" | "cares" | "likes" | "dislikes" | "familyNote" | "recent" | "gifts"
   | "nickname" | "note" | "custom";
 
 const SECTIONS: Array<{ title: string; keys: Array<[FieldKey, string]> }> = [
   { title: "仕事", keys: [["org", "会社"], ["dept", "部署"]] },
   { title: "誕生日など", keys: [["birthDate", "誕生日"], ["birthOrder", "生まれ順"], ["deathDate", "命日"]] },
   { title: "出会い", keys: [["metHow", "出会い"]] },
-  { title: "その人のこと", keys: [["likes", "好きなもの"], ["dislikes", "苦手・NG"], ["familyNote", "家族のこと"], ["recent", "近況"], ["gifts", "贈り物"]] },
+  { title: "その人のこと", keys: [["personality", "人柄"], ["cares", "大事にしていること"], ["likes", "好きなもの"], ["dislikes", "苦手・NG"], ["familyNote", "家族のメモ"], ["recent", "近況"], ["gifts", "贈り物"]] },
   { title: "連絡先", keys: [["phone", "電話"], ["email", "メール"], ["sns", "SNS など"], ["address", "住所"]] },
   { title: "その他", keys: [["nickname", "呼び名"], ["note", "メモ"], ["custom", "自分で項目を作る"]] },
 ];
@@ -252,6 +254,8 @@ export const PersonEdit = ({ id, presetGroupId }: { id?: string; presetGroupId?:
     switch (k) {
       case "org": return <Row key={k} label={label} value={p.org} onChange={(v) => set("org", v)} list="dl-org" autoFocus={af(k)} />;
       case "dept": return <Row key={k} label={label} value={p.dept} onChange={(v) => set("dept", v)} list="dl-dept" autoFocus={af(k)} />;
+      case "personality": return <AreaRow key={k} label={label} value={p.personality} onChange={(v) => set("personality", v)} placeholder="几帳面・冗談好き・朝が弱い" autoFocus={af(k)} />;
+      case "cares": return <AreaRow key={k} label={label} value={p.cares} onChange={(v) => set("cares", v)} placeholder="目標・続けていること・今かかえていること" autoFocus={af(k)} />;
       case "likes": return <AreaRow key={k} label={label} value={p.likes} onChange={(v) => set("likes", v)} placeholder="食べ物・お酒・趣味" autoFocus={af(k)} />;
       case "dislikes": return <AreaRow key={k} label={label} value={p.dislikes} onChange={(v) => set("dislikes", v)} placeholder="苦手な物・触れないほうがいい話" autoFocus={af(k)} />;
       case "familyNote": return <AreaRow key={k} label={label} value={p.familyNote} onChange={(v) => set("familyNote", v)} placeholder="奥さん〇〇さん・子ども2人・犬のポチ" autoFocus={af(k)} />;
@@ -349,10 +353,21 @@ export const PersonEdit = ({ id, presetGroupId }: { id?: string; presetGroupId?:
           </div>
           {!p.isSelf && (
             <label className="frow frow-switch">
-              <span className="frow-label">重要な人</span>
-              <span className="small muted grow">一覧のいちばん上に出す</span>
-              <input type="checkbox" className="switch" checked={!!p.pinned} onChange={(e) => set("pinned", e.target.checked)} />
+              <span className="frow-label">大事な人</span>
+              <span className="small muted grow">{MAX_IMPORTANT}人まで。しばらく記録がないと今日の画面で知らせる</span>
+              <input type="checkbox" className="switch" checked={!!p.pinned}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  if (on && !original?.pinned && importantCount(data) >= MAX_IMPORTANT) {
+                    showToast(`大事な人は${MAX_IMPORTANT}人まで。だれかの星を外してからにしてね`);
+                    return;
+                  }
+                  set("pinned", on || undefined);
+                }} />
             </label>
+          )}
+          {!p.isSelf && p.pinned && (
+            <Row label="大事な理由" value={p.pinReason} onChange={(v) => set("pinReason", v)} placeholder="一言（空でもいい）" />
           )}
         </Group>
 

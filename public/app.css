@@ -653,3 +653,25 @@ a { color: var(--accent); }
 .memo-empty { padding: 2px 4px 0; }
 .chips.memo-add { flex-wrap: wrap; overflow: visible; padding-top: 8px; }
 .text-btn.small { font-size: 12px; margin-top: 4px; }
+
+/* ---------------------------------------------------------------- 大事な人・家族カード */
+.star-btn.on { color: #e0a100; }
+.phero-star {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--text-2); font-size: 12px; max-width: 100%;
+}
+.phero-star svg { color: #e0a100; flex: none; }
+.phero-star span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.star-mark { color: #e0a100; display: inline-flex; vertical-align: -2px; margin-right: 3px; }
+.kin-row {
+  width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; border: none; background: transparent;
+  text-align: left; border-bottom: 1px solid var(--line);
+}
+.kin-row:last-child { border-bottom: none; }
+.kin-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.kin-title { font-weight: 700; }
+.kin-sub { font-size: 12px; color: var(--accent); font-weight: 700; }
+.kin-note { font-size: 13px; color: var(--text-2); white-space: pre-wrap; }
+.today-compose-title { font-size: 13px; font-weight: 800; color: var(--text-2); margin-bottom: 8px; }
+.today-star-hint { justify-content: space-between; }
+.ql-follow-targets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }

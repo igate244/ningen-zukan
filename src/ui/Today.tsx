@@ -9,8 +9,9 @@
 // 点数や「関係の温度」は出さない。
 
 import { useMemo } from "react";
+import { importantCount } from "../kin";
 import { sinceLabel, today } from "../dates";
-import { LOG_KIND_LABEL, type Person } from "../model";
+import { LOG_KIND_LABEL, MAX_IMPORTANT, type Person } from "../model";
 import { navigate } from "../router";
 import { alive, savePerson, useData } from "../store";
 import { logsOn, quietPeople, todayLabel, todosOf, upcomingOf, whenLabel } from "../today";
@@ -21,7 +22,7 @@ import { showToast } from "./Toast";
 
 const nameOf = (p?: Person): string => (p ? p.nickname || p.name : "");
 
-const KIND_MARK = { birthday: "🎂", death: "🕯", event: "📅" } as const;
+const KIND_MARK = { birthday: "🎂", death: "🕯", event: "📅", kin: "🎈" } as const;
 
 export const TodayPage = () => {
   const data = useData();
@@ -32,6 +33,7 @@ export const TodayPage = () => {
   const upcoming = useMemo(() => upcomingOf(data, 7), [data]);
   const todos = useMemo(() => todosOf(data).slice(0, 6), [data]);
   const quiet = useMemo(() => quietPeople(data, 3, 30), [data]);
+  const stars = useMemo(() => importantCount(data), [data]);
 
   const doneTopic = async (p: Person, topicId: string): Promise<void> => {
     const before = p.nextTopics;
@@ -63,7 +65,8 @@ export const TodayPage = () => {
           </div>
         ) : (
           <section className="card today-compose">
-            <QuickLog />
+            <div className="today-compose-title">会った人のこと、忘れないうちに</div>
+            <QuickLog placeholder="話したこと・聞いたことを一言で（例: 娘さんが春から小学生）" />
           </section>
         )}
 
@@ -128,6 +131,15 @@ export const TodayPage = () => {
           </section>
         )}
 
+        {people.length >= 3 && stars === 0 && (
+          <div className="card banner today-star-hint">
+            <span className="grow small">
+              大事にしたい人に <Icon name="star" size={13} fill /> をつけると、しばらく話していないときにここで知らせるよ（{MAX_IMPORTANT}人まで）。
+            </span>
+            <button type="button" className="text-btn small" onClick={() => navigate("/people")}>人を見る</button>
+          </div>
+        )}
+
         {quiet.length > 0 && (
           <section className="today-sec">
             <h2 className="today-sec-title">しばらく記録がない人</h2>
@@ -138,9 +150,12 @@ export const TodayPage = () => {
                   <button type="button" className="today-quiet-main" onClick={() => navigate(`/p/${person.id}`)}>
                     <Avatar person={person} size={36} />
                     <span className="today-quiet-text">
-                      <span className="today-quiet-name">{person.name}</span>
+                      <span className="today-quiet-name">
+                        {person.pinned && <span className="star-mark"><Icon name="star" size={12} fill /></span>}
+                        {person.name}
+                      </span>
                       <span className="today-quiet-sub">
-                        {[person.org, last ? `最後の記録 ${sinceLabel(last)}` : "まだ記録なし"].filter(Boolean).join(" ・ ")}
+                        {[person.pinned ? person.pinReason : person.org, last ? `最後の記録 ${sinceLabel(last)}` : "まだ記録なし"].filter(Boolean).join(" ・ ")}
                       </span>
                     </span>
                   </button>

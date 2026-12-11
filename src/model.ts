@@ -50,6 +50,29 @@ export interface Favor {
   settled: boolean;
 }
 
+/**
+ * その人の家族カード。家系図の「人」とは別に、同僚の子どもなどをその人のページの中に軽く持つ。
+ * 生年月日がわかれば年齢・学年・誕生日まで出す。年だけなら「〜歳ごろ」。
+ */
+export interface KinCard {
+  id: string;
+  /** 続柄（妻・長女・息子 など。その人から見て） */
+  rel: string;
+  name?: string;
+  birthDate?: string; // YYYY-MM-DD
+  birthYear?: number;
+  gender?: "male" | "female";
+  /** 最近していること（習い事・部活・受験 など） */
+  note?: string;
+  updatedAt?: number;
+}
+
+/** 家族カードの続柄の候補 */
+export const KIN_RELS = ["妻", "夫", "長男", "長女", "次男", "次女", "三男", "三女", "息子", "娘", "父", "母"];
+
+/** 大事な人（星）は 15 人まで */
+export const MAX_IMPORTANT = 15;
+
 export interface CustomField {
   id: string;
   label: string;
@@ -93,7 +116,10 @@ export interface Person extends Base {
   photo?: string;
   /** 写真が無いときのアイコンの文字（未設定なら名前の 1 文字目） */
   iconChar?: string;
+  /** 大事な人（星）。15 人まで */
   pinned?: boolean;
+  /** 大事にしたい理由（一言） */
+  pinReason?: string;
   /** 自分自身を表す特別な人物 */
   isSelf?: boolean;
 
@@ -117,6 +143,10 @@ export interface Person extends Base {
   address?: string;
 
   // その人のこと
+  /** 人柄（几帳面・冗談好き など） */
+  personality?: string;
+  /** 大事にしていること・目標・今かかえていること */
+  cares?: string;
   /** 好きなもの（食べ物・お酒・趣味） */
   likes?: string;
   /** 苦手なもの・NG */
@@ -131,6 +161,9 @@ export interface Person extends Base {
   note?: string;
   /** 自分で足した項目 */
   custom: CustomField[];
+
+  /** 家族カード（その人の家族を軽く覚えておく） */
+  kin: KinCard[];
 
   /** 次に会ったときに話したいこと */
   nextTopics: CheckItem[];
@@ -206,13 +239,14 @@ export const RELATION_CHOICES: Array<{ key: string; label: string; type: RelType
   { key: "other", label: "その他", type: "other", otherIsA: true },
 ];
 
-export const LOG_KINDS = ["meet", "talk", "meeting", "helped", "helping", "conflict", "event", "other"] as const;
+export const LOG_KINDS = ["meet", "talk", "meeting", "news", "helped", "helping", "conflict", "event", "other"] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
 export const LOG_KIND_LABEL: Record<LogKind, string> = {
   meet: "会った",
   talk: "話した・連絡",
   meeting: "打ち合わせ",
+  news: "良い知らせ",
   helped: "助けてもらった",
   helping: "助けた",
   conflict: "ぶつかった",
@@ -298,6 +332,7 @@ export const emptyPerson = (name = ""): Person => {
     groupRoles: {},
     nextTopics: [],
     favors: [],
+    kin: [],
   };
 };
 
@@ -312,6 +347,7 @@ export const normalizePerson = (raw: Partial<Person> & { id: string }): Person =
     groupRoles: raw.groupRoles && typeof raw.groupRoles === "object" ? raw.groupRoles : {},
     nextTopics: Array.isArray(raw.nextTopics) ? raw.nextTopics : [],
     favors: Array.isArray(raw.favors) ? raw.favors : [],
+    kin: Array.isArray(raw.kin) ? raw.kin.filter((k) => k && typeof k.id === "string") : [],
     category: toCategory(raw.category),
   };
   return migrateLegacy(p, raw as LegacyPerson);

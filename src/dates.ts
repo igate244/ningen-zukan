@@ -79,3 +79,18 @@ export const kaikiLabel = (yearsAfter: number): string | null => {
   const map: Record<number, string> = { 1: "一周忌", 2: "三回忌", 6: "七回忌", 12: "十三回忌", 16: "十七回忌", 22: "二十三回忌", 26: "二十七回忌", 32: "三十三回忌", 49: "五十回忌" };
   return map[yearsAfter] ?? null;
 };
+
+/** 学年（4/2〜翌4/1 生まれで同じ学年。未就学・卒業後は null） */
+export const schoolGrade = (birth?: string, on: Date = new Date()): string | null => {
+  const d = parseDate(birth);
+  if (!d) return null;
+  // 4/2 以降に生まれた人は翌年度の入学
+  const fy = d.getFullYear() + (d.getMonth() > 3 || (d.getMonth() === 3 && d.getDate() >= 2) ? 1 : 0);
+  const nowFy = on.getFullYear() - (on.getMonth() < 3 ? 1 : 0); // 今が何年度か（4月始まり）
+  const g = nowFy - (fy + 6) + 1; // 小1 = 1
+  if (g <= 0) return g >= -2 ? (g === 0 ? "年長" : g === -1 ? "年中" : "年少") : null;
+  if (g <= 6) return `小${g}`;
+  if (g <= 9) return `中${g - 6}`;
+  if (g <= 12) return `高${g - 9}`;
+  return null;
+};
