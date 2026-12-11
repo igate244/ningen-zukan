@@ -6,7 +6,6 @@ import { CATEGORIES, CATEGORY_LABEL, type Category, type Person } from "../model
 import { navigate } from "../router";
 import { alive, lastMetMap, useData } from "../store";
 import { Avatar, Icon, personSub } from "./common";
-import { ThisWeek } from "./ThisWeek";
 import { GroupDots, GroupMark, membersOf, sortGroupsForShortcut } from "./groupUtil";
 
 type Sort = "birthday" | "kana" | "recent" | "stale" | "added";
@@ -14,13 +13,13 @@ type Sort = "birthday" | "kana" | "recent" | "stale" | "added";
 const SORT_LABEL: Record<Sort, string> = {
   birthday: "誕生日が近い順",
   kana: "名前順",
-  recent: "最近会った順",
-  stale: "ご無沙汰順",
+  recent: "最近記録した順",
+  stale: "記録が古い順",
   added: "追加した順",
 };
 
 // 一覧の状態は画面を離れても覚えておく（詳細から戻ったときに検索がリセットされないように）
-const memo = { q: "", cat: "all" as Category | "all", sort: "birthday" as Sort, tag: "", group: "" };
+const memo = { q: "", cat: "all" as Category | "all", sort: "recent" as Sort, tag: "", group: "" };
 
 export const PeopleList = () => {
   const data = useData();
@@ -94,7 +93,6 @@ export const PeopleList = () => {
           </button>
         </div>
       )}
-      <ThisWeek data={data} persons={persons} />
       <div className="sticky-head">
       <input className="search" type="search" placeholder="名前・所属・タグで検索" value={q} onChange={(e) => setQ(e.target.value)} />
 

@@ -3,7 +3,6 @@
 import { type ReactNode, useEffect } from "react";
 import { navigate, useRoute } from "../router";
 import { HOME_URL } from "../config";
-import { reconnect, useSyncState } from "../sync";
 import { Icon, TopBar } from "./common";
 import { RecordsPage } from "./CalendarPage";
 import { LogEdit } from "./Logs";
@@ -13,27 +12,17 @@ import { PeopleList } from "./PeopleList";
 import { PersonDetail } from "./PersonDetail";
 import { PersonEdit } from "./PersonEdit";
 import { SettingsPage } from "./Settings";
+import { SyncBadge } from "./SyncBadge";
+import { ToastHost } from "./Toast";
+import { TodayPage } from "./Today";
+import { QuickLogPage } from "./QuickLogPage";
 
 const TABS = [
-  { path: "", label: "人物", icon: "people" },
+  { path: "", label: "今日", icon: "home" },
+  { path: "people", label: "人", icon: "people" },
   { path: "logs", label: "記録", icon: "log" },
   { path: "map", label: "相関図", icon: "map" },
-  { path: "groups", label: "グループ", icon: "org" },
-  { path: "settings", label: "設定", icon: "settings" },
 ] as const;
-
-const SyncBadge = () => {
-  const s = useSyncState();
-  if (s.status === "off") return null;
-  const color = s.status === "error" || s.status === "needAuth" ? "var(--danger)" : s.status === "syncing" ? "var(--warn)" : "var(--accent)";
-  const title = { idle: "同期済み", syncing: "同期中", error: "同期エラー", needAuth: "再接続が必要", off: "" }[s.status];
-  return (
-    <button type="button" className="icon-btn" title={title} aria-label={title}
-      onClick={() => (s.status === "needAuth" ? void reconnect().catch(() => undefined) : navigate("/settings"))}>
-      <span className="sync-dot" style={{ background: color }} />
-    </button>
-  );
-};
 
 const TabBar = ({ active }: { active: string }) => (
   <nav className="tabbar">
@@ -48,11 +37,20 @@ const TabBar = ({ active }: { active: string }) => (
   </nav>
 );
 
-const TabShell = ({ title, children }: { title: string; active: string; children: ReactNode }) => (
+const TabShell = ({ title, children, back, sub }: { title: string; children: ReactNode; back?: string | true; sub?: ReactNode }) => (
   <>
-    <TopBar title={title} right={<SyncBadge />} />
+    <TopBar title={title} back={back} right={<SyncBadge />} />
+    {sub}
     <main className="main">{children}</main>
   </>
+);
+
+/** 「人」タブの上の切り替え（人の一覧 / グループ） */
+const PeopleSeg = ({ on }: { on: "people" | "groups" }) => (
+  <div className="subseg">
+    <button type="button" className={on === "people" ? "on" : ""} onClick={() => navigate("/people", true)}>人の一覧</button>
+    <button type="button" className={on === "groups" ? "on" : ""} onClick={() => navigate("/groups", true)}>グループ</button>
+  </div>
 );
 
 /** 旧アドレス（GitHub Pages）で開いたときの引っ越し案内 */
@@ -70,6 +68,13 @@ const MovedBanner = () => (
   </div>
 );
 
+const tabOf = (a?: string): string => {
+  if (!a || a === "settings") return "";
+  if (a === "p" || a === "new" || a === "people" || a === "groups" || a === "org" || a === "g") return "people";
+  if (a === "log" || a === "logs") return "logs";
+  return a;
+};
+
 export const App = () => {
   const { path, query } = useRoute();
   const key = path.join("/");
@@ -85,21 +90,24 @@ export const App = () => {
   if (a === "new") page = <PersonEdit presetGroupId={query.get("g") ?? undefined} />;
   else if (a === "p" && b && c === "edit") page = <PersonEdit key={b} id={b} />;
   else if (a === "p" && b) page = <PersonDetail key={b} id={b} initialTab={query.get("tab") ?? undefined} />;
+  else if (a === "log" && b === "new" && [...query.keys()].length === 0) page = <QuickLogPage />;
   else if (a === "log" && b === "new") page = <LogEdit presetPersonId={query.get("p") ?? undefined} presetDate={query.get("d") ?? undefined} presetKind={query.get("k") === "event" ? "event" : undefined} presetGroupId={query.get("g") ?? undefined} />;
   else if (a === "log" && b) page = <LogEdit key={b} id={b} />;
-  else if (a === "logs") page = <TabShell title="記録" active="logs"><RecordsPage /></TabShell>;
-  else if (a === "map") page = <TabShell title="相関図" active="map"><MapPage /></TabShell>;
-  else if (a === "groups" || a === "org") page = <TabShell title="グループ" active="groups"><GroupsPage /></TabShell>;
+  else if (a === "logs") page = <TabShell title="記録"><RecordsPage /></TabShell>;
+  else if (a === "map") page = <TabShell title="相関図"><MapPage /></TabShell>;
+  else if (a === "people") page = <TabShell title="人" sub={<PeopleSeg on="people" />}><PeopleList /></TabShell>;
+  else if (a === "groups" || a === "org") page = <TabShell title="人" sub={<PeopleSeg on="groups" />}><GroupsPage /></TabShell>;
   else if (a === "g" && b) page = <GroupDetail key={b} id={b} />;
-  else if (a === "settings") page = <TabShell title="設定" active="settings"><SettingsPage /></TabShell>;
-  else page = <TabShell title="人間図鑑" active=""><PeopleList /></TabShell>;
+  else if (a === "settings") page = <TabShell title="設定" back="/"><SettingsPage /></TabShell>;
+  else page = <TodayPage />;
 
   return (
     <div className="app">
       {location.hostname.endsWith("github.io") && <MovedBanner />}
       {page}
       {/* 下のタブはどの画面でも出す（人や記録の画面では、来た元のタブを光らせる） */}
-      <TabBar active={a === "p" || a === "new" ? "" : a === "log" ? "logs" : a === "g" || a === "org" ? "groups" : (a ?? "")} />
+      <TabBar active={tabOf(a)} />
+      <ToastHost />
     </div>
   );
 };

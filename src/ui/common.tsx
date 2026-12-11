@@ -10,6 +10,7 @@ import { alive, useData } from "../store";
 
 const PATHS: Record<string, string> = {
   back: "M15 18l-6-6 6-6",
+  home: "M12 7a5 5 0 100 10 5 5 0 000-10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42",
   plus: "M12 5v14M5 12h14",
   people: "M16 19v-1a4 4 0 00-4-4H6a4 4 0 00-4 4v1M9 10a3 3 0 100-6 3 3 0 000 6zM22 19v-1a4 4 0 00-3-3.87M16 4.13a3 3 0 010 5.75",
   log: "M4 5h16M4 10h16M4 15h10M4 20h7",

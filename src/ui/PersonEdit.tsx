@@ -245,7 +245,7 @@ export const PersonEdit = ({ id, presetGroupId }: { id?: string; presetGroupId?:
   const onDelete = async (): Promise<void> => {
     if (!id || !window.confirm(`${p.name} を削除しますか？\n（この人の記録・つながりも外れます）`)) return;
     await deletePerson(id);
-    navigate("/", true);
+    navigate("/people", true);
   };
 
   const fieldRow = (k: FieldKey, label: string): ReactNode => {

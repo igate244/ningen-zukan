@@ -1,4 +1,4 @@
-// src/ui/PersonDetail.tsx — 1 人のページ（概要 / 覚え書き / 記録 / つながり）
+// src/ui/PersonDetail.tsx — 1 人のページ（ノート / 記録 / プロフィール / つながり）
 
 import { type ReactNode, useMemo, useState } from "react";
 import { age, ageAtDeath, daysToBirthday, formatDate, formatMonthDay, sinceLabel, today } from "../dates";
@@ -9,6 +9,7 @@ import {
 import { navigate } from "../router";
 import { alive, deleteRelation, lastMetMap, saveRelation, savePerson, useData } from "../store";
 import { Avatar, Field, Icon, PersonPicker, TopBar } from "./common";
+import { QuickLog } from "./QuickLog";
 import { GraphView } from "./GraphView";
 import { buildCombined } from "../graph";
 import {
@@ -16,8 +17,10 @@ import {
   spouseLabel, spousesOf,
 } from "../family";
 
-type Tab = "info" | "manual" | "logs" | "links";
-const TAB_LABEL: Record<Tab, string> = { info: "概要", manual: "覚え書き", logs: "記録", links: "つながり" };
+type Tab = "note" | "logs" | "info" | "links";
+const TAB_LABEL: Record<Tab, string> = { note: "ノート", logs: "記録", info: "プロフィール", links: "つながり" };
+/** 前の名前でリンクされていても開けるように */
+const tabFrom = (t?: string): Tab | undefined => (t === "manual" ? "note" : t && t in TAB_LABEL ? (t as Tab) : undefined);
 const lastTab = new Map<string, Tab>();
 
 const KV = ({ items }: { items: Array<[string, ReactNode | undefined, boolean?]> }) => {
@@ -38,7 +41,7 @@ const KV = ({ items }: { items: Array<[string, ReactNode | undefined, boolean?]>
 export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: string }) => {
   const data = useData();
   const person = data.persons.find((p) => p.id === id && !p.deleted);
-  const [tab, setTabState] = useState<Tab>((initialTab && initialTab in TAB_LABEL ? (initialTab as Tab) : undefined) ?? lastTab.get(id) ?? "info");
+  const [tab, setTabState] = useState<Tab>(tabFrom(initialTab) ?? lastTab.get(id) ?? "note");
   const setTab = (t: Tab): void => {
     lastTab.set(id, t);
     setTabState(t);
@@ -48,7 +51,7 @@ export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: stri
   if (!person) {
     return (
       <>
-        <TopBar title="" back="/" />
+        <TopBar title="" back="/people" />
         <div className="empty">この人は見つかりません（削除された可能性があります）</div>
       </>
     );
@@ -60,7 +63,7 @@ export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: stri
     <>
       <TopBar
         title={person.name}
-        back="/"
+        back="/people"
         right={
           <button type="button" className="icon-btn" aria-label="編集" onClick={() => navigate(`/p/${id}/edit`)}>
             <Icon name="edit" />
@@ -68,40 +71,37 @@ export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: stri
         }
       />
       <main className="main">
-        <div className="hero">
-          <Avatar person={person} size={96} />
-          <div className="hero-name">{person.name}</div>
-          {person.kana && <div className="hero-kana">{person.kana}</div>}
-          {sub && <div className="hero-sub">{sub}</div>}
-          <div className="badges">
-            {!person.isSelf && <span className="badge accent">{CATEGORY_LABEL[person.category]}</span>}
-            {person.gender && <span className="badge">{GENDER_LABEL[person.gender]}</span>}
-            {person.deathDate && <span className="badge">故人</span>}
-            {person.groups.map((gid) => {
-              const g = (data.groups ?? []).find((x) => x.id === gid && !x.deleted);
-              const role = person.groupRoles[gid];
-              return g ? (
-                <button type="button" className="badge accent link" key={gid} onClick={() => navigate(`/g/${gid}`)}
-                  style={g.color ? { borderColor: g.color, color: g.color, background: `color-mix(in srgb, ${g.color} 14%, var(--surface))` } : undefined}>
-                  {g.emoji ? `${g.emoji} ` : ""}{g.name}{role ? `・${role}` : ""}
-                </button>
-              ) : null;
-            })}
-            {person.tags.map((t) => (
-              <span className="badge" key={t}>#{t}</span>
-            ))}
-            {lastMet && <span className="badge">最後の記録 {sinceLabel(lastMet)}</span>}
+        <div className="phero">
+          <Avatar person={person} size={64} />
+          <div className="phero-main">
+            <div className="phero-name">{person.name}</div>
+            {(person.kana || sub) && <div className="phero-sub">{[person.kana, sub].filter(Boolean).join(" ・ ")}</div>}
+            <div className="badges">
+              {!person.isSelf && <span className="badge accent">{CATEGORY_LABEL[person.category]}</span>}
+              {person.deathDate && <span className="badge">故人</span>}
+              {person.groups.map((gid) => {
+                const g = (data.groups ?? []).find((x) => x.id === gid && !x.deleted);
+                const role = person.groupRoles[gid];
+                return g ? (
+                  <button type="button" className="badge accent link" key={gid} onClick={() => navigate(`/g/${gid}`)}
+                    style={g.color ? { borderColor: g.color, color: g.color, background: `color-mix(in srgb, ${g.color} 14%, var(--surface))` } : undefined}>
+                    {g.emoji ? `${g.emoji} ` : ""}{g.name}{role ? `・${role}` : ""}
+                  </button>
+                ) : null;
+              })}
+              {person.tags.map((t) => (
+                <span className="badge" key={t}>#{t}</span>
+              ))}
+            </div>
+            <div className="phero-last">{lastMet ? `最後の記録 ${sinceLabel(lastMet)}` : "まだ記録なし"}</div>
           </div>
         </div>
 
-        <div className="actions">
-          <button type="button" className="btn primary" onClick={() => navigate(`/log/new?p=${id}`)}>
-            <Icon name="pen" size={16} /> 記録する
-          </button>
-          <button type="button" className="btn" onClick={() => navigate(`/map?c=${id}`)}>
-            <Icon name="map" size={16} /> 相関図
-          </button>
-        </div>
+        {!person.isSelf && (
+          <section className="card today-compose phero-compose">
+            <QuickLog lockedPersonId={id} />
+          </section>
+        )}
 
         <div className="segment">
           {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
@@ -112,7 +112,7 @@ export const PersonDetail = ({ id, initialTab }: { id: string; initialTab?: stri
         </div>
 
         {tab === "info" && <InfoTab person={person} />}
-        {tab === "manual" && <ManualTab person={person} />}
+        {tab === "note" && <NoteTab person={person} onAllLogs={() => setTab("logs")} />}
         {tab === "logs" && <LogsTab person={person} />}
         {tab === "links" && <LinksTab person={person} />}
       </main>
@@ -132,7 +132,7 @@ const InfoTab = ({ person: p }: { person: Person }) => {
         until !== null ? ` ・ ${until === 0 ? "今日！" : `あと${until}日`}` : ""
       }`
     : undefined;
-  const empty = !birth && !p.metHow && !p.phone && !p.email && !p.sns && !p.address && !p.note && p.custom.length === 0;
+  const empty = !birth && !p.phone && !p.email && !p.sns && !p.address && p.custom.length === 0;
 
   return (
     <>
@@ -141,18 +141,22 @@ const InfoTab = ({ person: p }: { person: Person }) => {
         <KV
           items={[
             ["誕生日", birth],
+            ["性別", p.gender ? GENDER_LABEL[p.gender] : undefined],
             ["命日", death],
-            ["出会い", p.metHow],
             ["電話", p.phone ? <a href={`tel:${p.phone}`}>{p.phone}</a> : undefined],
             ["メール", p.email ? <a href={`mailto:${p.email}`}>{p.email}</a> : undefined],
             ["SNS など", p.sns],
             ["住所", p.address],
             ...p.custom.map((c): [string, ReactNode] => [c.label || "（項目名なし）", c.value]),
-            ["メモ", p.note],
           ]}
         />
       </div>
-      {empty && <div className="empty">右上の編集ボタンから情報を足せます</div>}
+      {empty && <div className="empty">誕生日や連絡先は、右上の編集ボタンから足せます</div>}
+      <div className="actions">
+        <button type="button" className="btn" onClick={() => navigate(`/map?c=${p.id}`)}>
+          <Icon name="map" size={16} /> 相関図で見る
+        </button>
+      </div>
     </>
   );
 };
@@ -274,10 +278,56 @@ const FamilySection = ({ person: p }: { person: Person }) => {
 
 // ---------------------------------------------------------------------- 覚え書き
 
-const ManualTab = ({ person: p }: { person: Person }) => {
+type MemoKey = "likes" | "dislikes" | "familyNote" | "recent" | "gifts" | "metHow" | "note";
+const MEMO_FIELDS: Array<{ key: MemoKey; label: string; hint: string; warn?: boolean }> = [
+  { key: "recent", label: "近況", hint: "例: 春に異動。子どもが小学生に" },
+  { key: "likes", label: "好きなもの", hint: "例: コーヒーは深煎り、サウナ、阪神" },
+  { key: "dislikes", label: "苦手・NG", hint: "例: 辛いものはだめ。朝の電話は避ける", warn: true },
+  { key: "familyNote", label: "家族のこと", hint: "例: 奥さんと娘 2 人" },
+  { key: "gifts", label: "贈り物", hint: "あげた・もらったもの" },
+  { key: "metHow", label: "出会い", hint: "例: 2019 年の新ライン立ち上げで" },
+  { key: "note", label: "メモ", hint: "そのほか覚えておきたいこと" },
+];
+
+/** 覚え書き 1 項目。書いてあるものだけ出して、その場で直せる */
+const MemoCard = ({ person: p, field, startOpen, onClose }: { person: Person; field: (typeof MEMO_FIELDS)[number]; startOpen?: boolean; onClose?: () => void }) => {
+  const value = p[field.key] ?? "";
+  const [editing, setEditing] = useState(!!startOpen);
+  const [draft, setDraft] = useState(value);
+  const save = (): void => {
+    const v = draft.trim();
+    if (v !== value) void savePerson({ ...p, [field.key]: v || undefined });
+    setEditing(false);
+    onClose?.();
+  };
+  if (editing) {
+    return (
+      <div className="memo editing">
+        <div className="memo-label">{field.label}</div>
+        <textarea autoFocus rows={3} value={draft} placeholder={field.hint} onChange={(e) => setDraft(e.target.value)} />
+        <div className="memo-actions">
+          <button type="button" className="text-btn" onClick={() => { setDraft(value); setEditing(false); onClose?.(); }}>やめる</button>
+          <button type="button" className="btn primary small-btn" onClick={save}>保存</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <button type="button" className="memo" onClick={() => { setDraft(value); setEditing(true); }}>
+      <div className="memo-label">{field.label}</div>
+      <div className={`memo-value ${field.warn ? "warn" : ""}`}>{value}</div>
+    </button>
+  );
+};
+
+const NoteTab = ({ person: p, onAllLogs }: { person: Person; onAllLogs: () => void }) => {
+  const data = useData();
   const [topic, setTopic] = useState("");
   const [favorText, setFavorText] = useState("");
   const [favorDir, setFavorDir] = useState<Favor["dir"]>("got");
+  const [adding, setAdding] = useState<MemoKey | null>(null);
+  const [favorOpen, setFavorOpen] = useState(false);
+  const [showDone, setShowDone] = useState(false);
 
   const update = (patch: Partial<Person>): void => void savePerson({ ...p, ...patch });
 
@@ -296,13 +346,20 @@ const ManualTab = ({ person: p }: { person: Person }) => {
 
   const openTopics = p.nextTopics.filter((t) => !t.done);
   const doneTopics = p.nextTopics.filter((t) => t.done);
+  const filled = MEMO_FIELDS.filter((f) => (p[f.key] ?? "").trim());
+  const empty = MEMO_FIELDS.filter((f) => !(p[f.key] ?? "").trim() && f.key !== adding);
+  const showFavors = p.favors.length > 0 || favorOpen;
+  const logs = useMemo(
+    () => alive(data.logs).filter((l) => l.personIds.includes(p.id)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
+    [data.logs, p.id],
+  );
 
   return (
     <>
       <div className="section">
         <div className="section-title">次に話すこと・約束</div>
         <div className="card">
-          {[...openTopics, ...doneTopics].map((t) => (
+          {[...openTopics, ...(showDone ? doneTopics : [])].map((t) => (
             <div className="check-row" key={t.id}>
               <input type="checkbox" checked={t.done}
                 onChange={() => update({ nextTopics: p.nextTopics.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) })} />
@@ -314,55 +371,88 @@ const ManualTab = ({ person: p }: { person: Person }) => {
             </div>
           ))}
           <form className="inline-add" onSubmit={(e) => { e.preventDefault(); addTopic(); }}>
-            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="話したいこと・約束を追加" />
+            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="今度会ったら聞きたいこと・約束" />
             <button type="submit" className="text-btn" disabled={!topic.trim()}>追加</button>
           </form>
         </div>
-      </div>
-
-      <div className="section">
-        <KV
-          items={[
-            ["好きなもの", p.likes],
-            ["苦手・NG", p.dislikes, true],
-            ["家族のこと", p.familyNote],
-            ["近況", p.recent],
-            ["贈り物", p.gifts],
-          ]}
-        />
-        {!p.likes && !p.dislikes && !p.familyNote && !p.recent && !p.gifts && (
-          <div className="small muted" style={{ padding: "6px 4px" }}>好きなもの・苦手・家族のこと・近況・贈り物は、右上の編集から足せます</div>
+        {doneTopics.length > 0 && (
+          <button type="button" className="text-btn small" onClick={() => setShowDone(!showDone)}>
+            {showDone ? "済んだものを隠す" : `済んだもの ${doneTopics.length} 件を見る`}
+          </button>
         )}
       </div>
 
       <div className="section">
-        <div className="section-title">貸し借り・頼まれごと</div>
-        <div className="card">
-          {p.favors.map((f) => (
-            <div className="check-row" key={f.id}>
-              <input type="checkbox" checked={f.settled} title="済んだらチェック"
-                onChange={() => update({ favors: p.favors.map((x) => (x.id === f.id ? { ...x, settled: !x.settled } : x)) })} />
-              <span className={`grow ${f.settled ? "done" : ""}`}>
-                <span className="badge" style={{ marginRight: 6 }}>{f.dir === "got" ? "してもらった" : "してあげた"}</span>
-                {f.text}
-                {f.date && <span className="muted small">（{formatMonthDay(f.date)}）</span>}
-              </span>
-              <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} aria-label="消す"
-                onClick={() => update({ favors: p.favors.filter((x) => x.id !== f.id) })}>
-                <Icon name="close" size={14} />
-              </button>
-            </div>
+        <div className="section-title">覚え書き</div>
+        {(filled.length > 0 || adding) && (
+          <div className="memos">
+            {filled.map((f) => <MemoCard key={f.key} person={p} field={f} />)}
+            {adding && !filled.some((f) => f.key === adding) && (
+              <MemoCard key={`new-${adding}`} person={p} field={MEMO_FIELDS.find((f) => f.key === adding)!} startOpen onClose={() => setAdding(null)} />
+            )}
+          </div>
+        )}
+        {filled.length === 0 && !adding && (
+          <div className="small muted memo-empty">話していて「覚えておこう」と思ったことだけ、ひとつずつ足せばいい。</div>
+        )}
+        <div className="chips memo-add">
+          {empty.map((f) => (
+            <button type="button" key={f.key} className="chip ghost" onClick={() => setAdding(f.key)}>＋ {f.label}</button>
           ))}
-          <form className="inline-add" onSubmit={(e) => { e.preventDefault(); addFavor(); }}>
-            <select className="select-plain" value={favorDir} onChange={(e) => setFavorDir(e.target.value as Favor["dir"])}>
-              <option value="got">してもらった</option>
-              <option value="gave">してあげた</option>
-            </select>
-            <input value={favorText} onChange={(e) => setFavorText(e.target.value)} placeholder="内容" />
-            <button type="submit" className="text-btn" disabled={!favorText.trim()}>追加</button>
-          </form>
+          {!showFavors && (
+            <button type="button" className="chip ghost" onClick={() => setFavorOpen(true)}>＋ 貸し借り</button>
+          )}
         </div>
       </div>
+
+      {showFavors && (
+        <div className="section">
+          <div className="section-title">貸し借り・頼まれごと</div>
+          <div className="card">
+            {p.favors.map((f) => (
+              <div className="check-row" key={f.id}>
+                <input type="checkbox" checked={f.settled} title="済んだらチェック"
+                  onChange={() => update({ favors: p.favors.map((x) => (x.id === f.id ? { ...x, settled: !x.settled } : x)) })} />
+                <span className={`grow ${f.settled ? "done" : ""}`}>
+                  <span className="badge" style={{ marginRight: 6 }}>{f.dir === "got" ? "してもらった" : "してあげた"}</span>
+                  {f.text}
+                  {f.date && <span className="muted small">（{formatMonthDay(f.date)}）</span>}
+                </span>
+                <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} aria-label="消す"
+                  onClick={() => update({ favors: p.favors.filter((x) => x.id !== f.id) })}>
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            ))}
+            <form className="inline-add" onSubmit={(e) => { e.preventDefault(); addFavor(); }}>
+              <select className="select-plain" value={favorDir} onChange={(e) => setFavorDir(e.target.value as Favor["dir"])}>
+                <option value="got">してもらった</option>
+                <option value="gave">してあげた</option>
+              </select>
+              <input autoFocus={favorOpen && p.favors.length === 0} value={favorText} onChange={(e) => setFavorText(e.target.value)} placeholder="内容" />
+              <button type="submit" className="text-btn" disabled={!favorText.trim()}>追加</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {logs.length > 0 && (
+        <div className="section">
+          <div className="section-title">最近の記録</div>
+          <div className="card">
+            {logs.slice(0, 3).map((l) => (
+              <button type="button" key={l.id} className="log" onClick={() => navigate(`/log/${l.id}`)}>
+                <div className="log-head">
+                  <span>{formatDate(l.date)}</span>
+                  <span className="log-kind">{LOG_KIND_LABEL[l.kind]}</span>
+                </div>
+                {l.text && <div className="log-text">{l.text}</div>}
+              </button>
+            ))}
+          </div>
+          {logs.length > 3 && <button type="button" className="text-btn small" onClick={onAllLogs}>記録をすべて見る（{logs.length}件）</button>}
+        </div>
+      )}
     </>
   );
 };
@@ -377,7 +467,7 @@ const LogsTab = ({ person }: { person: Person }) => {
   );
   const nameOf = (pid: string): string => data.persons.find((p) => p.id === pid)?.name ?? "?";
 
-  if (logs.length === 0) return <div className="empty">まだ記録がありません。「記録する」から残そう。</div>;
+  if (logs.length === 0) return <div className="empty">まだ記録がありません。上の欄に一言書けば残せます。</div>;
   return (
     <div className="section card">
       {logs.map((l) => (

@@ -442,7 +442,7 @@ const GroupUpcoming = ({ members }: { members: Person[] }) => {
           <div className="section-title">約束・話すこと・貸し借り</div>
           <div className="list card">
             {todos.map(({ p, list }) => (
-              <button type="button" key={p.id} className="row" onClick={() => navigate(`/p/${p.id}?tab=manual`)}>
+              <button type="button" key={p.id} className="row" onClick={() => navigate(`/p/${p.id}?tab=note`)}>
                 <Avatar person={p} size={32} />
                 <div className="row-main">
                   <div className="row-name">{selfLabel(p)}</div>
